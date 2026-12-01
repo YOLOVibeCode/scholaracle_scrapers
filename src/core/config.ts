@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { fetchStudents as fetchStudentsFromApi } from './api-client';
+import { credentialsFromEnv, credentialsFromEnvById } from './env-credentials';
 
 // ---------------------------------------------------------------------------
 // Config data types
@@ -199,11 +200,14 @@ export class ScraperConfig {
   }
 
   getCredentials(): IStoredCredentials[] {
-    return this.loadCredentialsFile().credentials;
+    const fromFile = this.loadCredentialsFile().credentials;
+    const fromEnv = credentialsFromEnv();
+    const ids = new Set(fromFile.map(c => c.id));
+    return [...fromFile, ...fromEnv.filter(c => !ids.has(c.id))];
   }
 
   getCredentialsById(id: string): IStoredCredentials | undefined {
-    return this.loadCredentialsFile().credentials.find(c => c.id === id);
+    return this.loadCredentialsFile().credentials.find(c => c.id === id) ?? credentialsFromEnvById(id);
   }
 
   addScraperProfile(profile: IScraperProfile): void {

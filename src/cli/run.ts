@@ -2,6 +2,7 @@ import inquirer from 'inquirer';
 import { readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ScraperConfig } from '../core/config';
+import { envCredentialsForPlatform, toScraperLoginMethod } from '../core/env-credentials';
 import { ScholaracleUploader } from '../core/uploader';
 import { validateEnvelope } from '@scholaracle/scraper-core';
 import { BaseScraper } from '../core/base-scraper';
@@ -82,9 +83,13 @@ export async function runCommand(
       process.exit(1);
     }
     resolvedPlatform = profile.platform;
-    const creds = config.getCredentialsById(profile.credentialsId);
+    const creds =
+      config.getCredentialsById(profile.credentialsId) ??
+      envCredentialsForPlatform(profile.platform);
     if (!creds) {
-      console.error('  ✗ Credentials for this profile not found.');
+      console.error(
+        '  ✗ Credentials for this profile not found. Set SCHOLARACLE_CANVAS_* via opx run --env-file, or restore credentials.json.'
+      );
       process.exit(1);
     }
     if (!resolvedPlatform || !available.includes(resolvedPlatform)) {
@@ -104,7 +109,12 @@ export async function runCommand(
         resolvedPlatform
       );
       const scraperConfig: IScraperConfig = {
-        credentials: { baseUrl: creds.baseUrl, username: creds.username, password: creds.password },
+        credentials: {
+          baseUrl: creds.baseUrl,
+          username: creds.username,
+          password: creds.password,
+          loginMethod: toScraperLoginMethod(creds.loginMethod),
+        },
         studentName,
         studentExternalId,
         institutionExternalId: new URL(creds.baseUrl || 'https://unknown').hostname,
@@ -214,17 +224,20 @@ export async function runCommand(
   let username: string;
   let password: string;
   let studentName: string;
+  let loginMethod: ReturnType<typeof toScraperLoginMethod> | undefined;
 
   if (isScheduled) {
     const scraperRef = configData.scrapers?.[resolvedPlatform];
-    if (!scraperRef) {
+    const envCreds = envCredentialsForPlatform(resolvedPlatform);
+    if (!scraperRef && !envCreds) {
       console.error(`  ✗ No saved config for ${resolvedPlatform}. Run interactively first.`);
       process.exit(1);
     }
-    baseUrl = '';
-    username = '';
-    password = '';
-    studentName = scraperRef.student;
+    baseUrl = envCreds?.baseUrl ?? '';
+    username = envCreds?.username ?? '';
+    password = envCreds?.password ?? '';
+    studentName = scraperRef?.student ?? resolvedPlatform;
+    loginMethod = envCreds ? toScraperLoginMethod(envCreds.loginMethod) : undefined;
   } else {
     const answers = await inquirer.prompt([
       { type: 'input', name: 'studentName', message: 'Student name:' },
@@ -253,7 +266,12 @@ export async function runCommand(
   );
 
   const scraperConfig: IScraperConfig = {
-    credentials: { baseUrl, username, password },
+    credentials: {
+      baseUrl,
+      username,
+      password,
+      ...(loginMethod ? { loginMethod } : {}),
+    },
     studentName,
     studentExternalId,
     institutionExternalId: new URL(baseUrl || 'https://unknown').hostname,
